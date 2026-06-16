@@ -1,0 +1,175 @@
+// schema.prisma — MEE Cameroun / Plateforme de Suivi des Projets
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+// ─── Utilisateurs (rôles séparés comme dans le projet PHP) ───────────────
+enum Role {
+  ADMIN
+  CHEF_PROJET
+  CHEF_EQUIPE
+  INSPECTEUR
+}
+
+model Utilisateur {
+  id            Int       @id @default(autoincrement())
+  nom           String
+  email         String    @unique
+  motDePasse    String    @map("mot_de_passe")
+  telephone     String?
+  photo         String?
+  role          Role
+  actif         Boolean   @default(true)
+  dateCreation  DateTime  @default(now()) @map("date_creation")
+
+  projetsCrees      Projet[]      @relation("ChefProjet")
+  equipesDirigees   Equipe[]      @relation("ChefEquipe")
+  rapports          Rapport[]
+  inspections       Inspection[]
+  taches            Tache[]       @relation("AssigneA")
+  membresEquipes    MembreEquipe[]
+
+  @@map("utilisateurs")
+}
+
+// ─── Projets ─────────────────────────────────────────────────────────────
+enum StatutProjet {
+  EN_ATTENTE
+  EN_COURS
+  TERMINE
+  EN_RETARD
+  SUSPENDU
+}
+
+enum Priorite {
+  BASSE
+  NORMALE
+  HAUTE
+  URGENTE
+}
+
+model Projet {
+  id              Int           @id @default(autoincrement())
+  nom             String
+  description     String?       @db.Text
+  dateDebut       DateTime      @map("date_debut")
+  dateFin         DateTime      @map("date_fin")
+  statut          StatutProjet  @default(EN_ATTENTE)
+  priorite        Priorite      @default(NORMALE)
+  budget          Decimal?      @db.Decimal(15, 2)
+  chefProjetId    Int           @map("chef_projet_id")
+  dateCreation    DateTime      @default(now()) @map("date_creation")
+
+  chefProjet      Utilisateur   @relation("ChefProjet", fields: [chefProjetId], references: [id])
+  taches          Tache[]
+  equipes         Equipe[]
+  inspections     Inspection[]
+
+  @@map("projets")
+}
+
+// ─── Tâches ──────────────────────────────────────────────────────────────
+enum StatutTache {
+  A_FAIRE
+  EN_COURS
+  TERMINE
+  BLOQUE
+  EN_RETARD
+}
+
+model Tache {
+  id              Int           @id @default(autoincrement())
+  titre           String
+  description     String?       @db.Text
+  dateDebut       DateTime      @map("date_debut")
+  dateFinPrevue   DateTime      @map("date_fin_prevue")
+  statut          StatutTache   @default(A_FAIRE)
+  priorite        Priorite      @default(NORMALE)
+  avancement      Int           @default(0) // 0-100
+  projetId        Int           @map("projet_id")
+  assigneAId      Int?          @map("assigne_a_id")
+  dateCreation    DateTime      @default(now()) @map("date_creation")
+
+  projet          Projet        @relation(fields: [projetId], references: [id], onDelete: Cascade)
+  assigneA        Utilisateur?  @relation("AssigneA", fields: [assigneAId], references: [id])
+  rapports        Rapport[]
+
+  @@map("taches")
+}
+
+// ─── Équipes ─────────────────────────────────────────────────────────────
+model Equipe {
+  id              Int           @id @default(autoincrement())
+  nom             String
+  description     String?       @db.Text
+  chefEquipeId    Int           @map("chef_equipe_id")
+  projetId        Int?          @map("projet_id")
+  dateCreation    DateTime      @default(now()) @map("date_creation")
+
+  chefEquipe      Utilisateur   @relation("ChefEquipe", fields: [chefEquipeId], references: [id])
+  projet          Projet?       @relation(fields: [projetId], references: [id])
+  membres         MembreEquipe[]
+
+  @@map("equipes")
+}
+
+model MembreEquipe {
+  id            Int          @id @default(autoincrement())
+  equipeId      Int          @map("equipe_id")
+  utilisateurId Int          @map("utilisateur_id")
+  dateAjout     DateTime     @default(now()) @map("date_ajout")
+
+  equipe        Equipe       @relation(fields: [equipeId], references: [id], onDelete: Cascade)
+  utilisateur   Utilisateur  @relation(fields: [utilisateurId], references: [id], onDelete: Cascade)
+
+  @@unique([equipeId, utilisateurId])
+  @@map("membres_equipe")
+}
+
+// ─── Rapports (créés par les chefs d'équipe) ─────────────────────────────
+model Rapport {
+  id              Int           @id @default(autoincrement())
+  tacheId         Int           @map("tache_id")
+  chefEquipeId    Int           @map("chef_equipe_id")
+  titre           String
+  description     String        @db.Text
+  statutTache     StatutTache   @map("statut_tache")
+  avancement      Int           @default(0)
+  observations    String?       @db.Text
+  photos          String?       @db.Text // JSON array of file paths
+  dateCreation    DateTime      @default(now()) @map("date_creation")
+
+  tache           Tache         @relation(fields: [tacheId], references: [id], onDelete: Cascade)
+  chefEquipe      Utilisateur   @relation(fields: [chefEquipeId], references: [id])
+
+  @@map("rapports")
+}
+
+// ─── Inspections (faites par les inspecteurs) ────────────────────────────
+enum StatutInspection {
+  EN_ATTENTE
+  EN_COURS
+  TERMINE
+}
+
+model Inspection {
+  id              Int               @id @default(autoincrement())
+  projetId        Int               @map("projet_id")
+  inspecteurId    Int               @map("inspecteur_id")
+  dateInspection  DateTime          @map("date_inspection")
+  observations    String?           @db.Text
+  recommandations String?           @db.Text
+  statut          StatutInspection  @default(EN_ATTENTE)
+  conforme        Boolean?
+  dateCreation    DateTime          @default(now()) @map("date_creation")
+
+  projet          Projet            @relation(fields: [projetId], references: [id], onDelete: Cascade)
+  inspecteur      Utilisateur       @relation(fields: [inspecteurId], references: [id])
+
+  @@map("inspections")
+}
